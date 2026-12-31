@@ -1,0 +1,47 @@
+name: 📦 归档钉钉安装包 (Archive DingTalk Installers)
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/archive.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: archive-dingtalk
+jobs:
+  archive:
+    name: 📦 发布历史版本 (Publish Historical Releases)
+    if: github.repository == 'bling-yshs/dingtalk-windows-archive' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: 下载、校验并发布安装包 (Download, Verify and Publish Installers)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          while read -r version size digest url; do
+            file="DingTalk_v$version.exe"
+            tag="v$version"
+            if gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[].digest' 2>/dev/null | grep -Fxq "sha256:$digest"; then
+              echo "$tag 已通过校验"
+              continue
+            fi
+            curl --fail --location --retry 3 --max-time 900 --output "$file" "$url"
+            test "$(stat -c %s "$file")" = "$size"
+            echo "$digest  $file" | sha256sum -c -
+            printf 'Windows 国内版完整安装包，来自钉钉官方下载服务。\n\n文件大小为 %s 字节。\n\nSHA-256\n\n`%s`\n' "$size" "$digest" > notes.md
+            latest=false
+            if [[ "$version" == 9.0.15.261208007 ]]; then latest=true; fi
+            gh release create "$tag" "$file" --target "$GITHUB_SHA" --title "钉钉 Windows $version" --notes-file notes.md --latest="$latest"
+            gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[].digest' | grep -Fx "sha256:$digest"
+            rm "$file"
+          done <<'PACKAGES'
+          9.0.2.261011003 491235208 0e5481e6088b2c992e30fadd1214a30d3726b2571b25323c9724af2038b087ae https://dtapp-cast.dingtalk.com/202701120505/5bd2ce64a5b2245ce8cea5bd91808a21/dingtalk-desktop/win_installer/Release/DingTalk_v9.0.2.261011003.exe
+          9.0.2.261013001 491212400 860d2ed4cb7a55123773b08406b95220af550987c97e94c21393ca75b3d740bc https://dtapp-cast.dingtalk.com/202701120505/1c77bf008bb62136ce46bb51379bc318/dingtalk-desktop/win_installer/Release/DingTalk_v9.0.2.261013001.exe
+          9.0.5.261029005 538807936 63d33c69f4dda21f430e814253882e9f2c602e5ae0b776d4ccc6deb222647bde https://dtapp-cast.dingtalk.com/202701120504/fc41423b8356fc7e7b7d777911abed6f/dingtalk-desktop/win_installer/Release/DingTalk_v9.0.5.261029005.exe
+          9.0.10.261123007 541037464 dc81c398d6f42f4e8af2db343c687e0e4dccee36bd6871fc60e73fcd6acb7ba4 https://dtapp-cast.dingtalk.com/202701120504/057b0ddc98e5c15d013633590ac67866/dingtalk-desktop/win_installer/Release/DingTalk_v9.0.10.261123007.exe
+          9.0.15.261208007 543039568 f480eade800f5cab0a25b53777685975085a0ed34c05abd7e516f014ae5769e5 https://dtapp-cast.dingtalk.com/202701120504/f0da46472cd00c4fed7ce2d3744b9f89/dingtalk-desktop/win_installer/Release/DingTalk_v9.0.15.261208007.exe
+          PACKAGES
